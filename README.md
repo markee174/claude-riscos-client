@@ -38,7 +38,7 @@ It is deliberately simple:
 - **Selecting text:** drag with SELECT over the conversation, click ADJUST to extend, double-click for a paragraph. **Copy** puts it on the clipboard.
 - **Saving:** each Save item opens a Save as box; drag its icon to a Filer window. **Save code** saves the code blocks from Claude's last reply, with BBC BASIC saved as BASIC text ready to run.
 - Interactive Help works on every window.
-- **Attaching files:** drag files onto the conversation window or the icon bar icon, or click **Attach...**. Text files are sent in full; JPEG, PNG, GIF, WebP and PDF files are sent as images and documents. Up to 8 files and 3MB per message.
+- **Attaching files:** drag files onto the conversation window or the icon bar icon, or click **Attach...**. Text files are sent in full; JPEG, PNG, GIF, WebP and PDF files are sent as images and documents. Up to 8 files and 3MB per message. Sprite, BMP, TIFF and PCX images are converted to JPEG with ChangeFSI first.
 
 **CLAUDE.md** holds instructions sent to Claude with every message, such as "Reply in plain British English". Click **Edit...** in Choices to open it in your text editor; save it there and the change applies to your next message. It is stored as `<Choices$Write>.Claude.CLAUDE/md`.
 

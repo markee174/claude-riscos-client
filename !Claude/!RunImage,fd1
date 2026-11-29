@@ -8,7 +8,7 @@ REM OF ANY KIND, either express or implied.
 
 REM >!RunImage for !Claude
 REM A RISC OS desktop client for the Anthropic Messages API.
-REM 0.11 (13 Nov 2026).
+REM 0.12 (28 Nov 2026).
 REM Requests go through curl in a TaskWindow, so the desktop keeps
 REM multitasking while Claude replies.
 
@@ -29,7 +29,7 @@ REM ---------------------------------------------------------------
 
 REM Set constants, claim buffers, start the Wimp task and build the UI.
 DEF PROCinit
-app$="Claude" : version$="0.11 (13 Nov 2026)"
+app$="Claude" : version$="0.12 (28 Nov 2026)"
 toolh%=96 : lh%=40 : margin%=16 : maxl%=8000 : bufsize%=256*1024
 quit%=FALSE : busy%=FALSE : lastw%=0 : avail%=0 : started%=0
 DIM blk% 1024, blk2% 64, ws% 64, ext% 16, ptr% 32
@@ -55,6 +55,7 @@ REM Update check: the GitHub repository whose latest release is checked.
 updrepo$="markee174/claude-riscos-client"
 checking%=FALSE : checkstart%=0 : newtag$=""
 DIM updmsg% 128
+converting%=FALSE : convstart%=0 : convname$=""
 REM Token usage: this conversation, and since the credit balance was set.
 sessin%=0 : sessout%=0
 REM Saved conversations: the current one's file and title, and the list.
@@ -107,6 +108,7 @@ SYS "OS_File",8,"<Wimp$ScrapDir>.Claude",,,0
 scrap$=FNcanon("<Wimp$ScrapDir>.Claude")
 req$=scrap$+".Request" : cfg$=scrap$+".Config" : obey$=scrap$+".Fetch"
 out$=scrap$+".Reply" : err$=scrap$+".Errors" : done$=scrap$+".Done"
+convin$=scrap$+".ConvIn" : convout$=scrap$+".ConvOut" : convobey$=scrap$+".ConvRun" : convdone$=scrap$+".ConvDone"
 updcfg$=scrap$+".UpdConfig" : updobey$=scrap$+".UpdFetch" : updout$=scrap$+".UpdReply" : upddone$=scrap$+".UpdDone"
 ENDPROC
 
@@ -310,7 +312,7 @@ REM Poll the Wimp once. While a request runs, ask for null events
 REM every half second so PROCcheckreply can look for the reply.
 DEF PROCpoll
 LOCAL r%,t%
-IF busy% OR checking% OR selecting% THEN
+IF busy% OR checking% OR selecting% OR converting% THEN
   SYS "OS_ReadMonotonicTime" TO t%
   IF selecting% THEN t%+=4 ELSE t%+=50
   SYS "Wimp_PollIdle",&1830,blk%,t% TO r%
@@ -318,7 +320,7 @@ ELSE
   SYS "Wimp_Poll",&1831,blk% TO r%
 ENDIF
 CASE r% OF
-  WHEN 0 : PROCcheckreply : PROCcheckupdate : IF selecting% THEN PROCseltrack
+  WHEN 0 : PROCcheckreply : PROCcheckupdate : PROCcheckconvert : IF selecting% THEN PROCseltrack
   WHEN 1 : IF blk%!0=mainw% THEN PROCredraw
   WHEN 2 : IF blk%!0=mainw% THEN PROCopenmain ELSE SYS "Wimp_OpenWindow",,blk%
   WHEN 3 : PROCclosereq
@@ -538,7 +540,7 @@ CASE w% OF
       WHEN 3 : h$="Click SELECT to attach the file named in the Pathname field."
       WHEN 5 : h$="Click SELECT to remove all attached files."
       WHEN 6 : h$="Click SELECT to close this window. Attached files stay attached."
-      OTHERWISE h$="Drag text, JPEG, PNG, GIF, WebP or PDF files here to send them with your next message."
+      OTHERWISE h$="Drag text, JPEG, PNG, GIF, WebP or PDF files here to send them with your next message. Sprite, BMP, TIFF and PCX images are converted to JPEG with ChangeFSI."
     ENDCASE
 ENDCASE
 =h$
@@ -821,6 +823,7 @@ IF busy% THEN PROCwarn("Wait for Claude's reply before attaching more files.") :
 SYS "XOS_File",23,f$ TO t%,,,,len%,,ft%
 IF t%<>1 THEN PROCwarn("Only files can be attached, not directories or applications: "+n$) : ENDPROC
 IF len%=0 THEN PROCwarn(n$+" is empty.") : ENDPROC
+IF FNconvertible(ft%) THEN PROCconvert(f$,n$) : ENDPROC
 IF natt%-firstpend%>=maxatt% THEN PROCwarn("You can attach up to "+STR$maxatt%+" files to one message.") : ENDPROC
 IF natt%>=keepmax% OR attused%+len%>attmax% THEN PROCdropsent
 IF attused%+len%>attmax% THEN PROCwarn(n$+" is too large. Attachments to one message can total "+STR$(attmax% DIV 1048576)+"MB.") : ENDPROC
@@ -829,7 +832,7 @@ SYS "Hourglass_On"
 SYS "OS_File",255,f$,a%,0
 k%=FNkind(a%,len%)
 SYS "Hourglass_Off"
-IF k%=0 THEN PROCwarn("Claude cannot read "+n$+". Attach text, JPEG, PNG, GIF, WebP or PDF files. Convert other images, such as Sprites, to JPEG or PNG first.") : ENDPROC
+IF k%=0 THEN PROCwarn("Claude cannot read "+n$+". Attach text, JPEG, PNG, GIF, WebP or PDF files, or Sprite, BMP, TIFF or PCX images, which are converted with ChangeFSI.") : ENDPROC
 attname$(natt%)=n$ : attkind%(natt%)=k% : attmedia$(natt%)=kmedia$ : attftype%(natt%)=ft%
 attoff%(natt%)=attused% : attlen%(natt%)=len%
 attused%=(attused%+len%+3) AND NOT 3
@@ -1550,6 +1553,69 @@ $(blk%+44)="Clipboard" : blk%?53=0
 blk%!0=56
 SYS "Wimp_SendMessage",18,blk%,blk%!4
 saveout%=blk%!8 : saveclip%=TRUE
+ENDPROC
+
+REM ---------------------------------------------------------------
+REM Converting images with ChangeFSI
+REM Sprites, BMP, TIFF and PCX files cannot be sent to Claude, so they
+REM are converted to JPEG with ChangeFSI, run from the command line in a
+REM TaskWindow as "ChangeFSI <in> <out> JPEG90", and the JPEG attached.
+REM The source is copied to the scrap directory first, because a file
+REM dragged from another application is deleted once it arrives. One
+REM conversion runs at a time.
+REM ---------------------------------------------------------------
+
+REM TRUE if file type ft% is an image ChangeFSI can convert.
+DEF FNconvertible(ft%)
+=(ft%=&FF9 OR ft%=&69C OR ft%=&FF0 OR ft%=&697)
+
+REM TRUE if ChangeFSI has been seen by the Filer, so its command exists.
+DEF FNhavechangefsi
+LOCAL t%
+SYS "XOS_ReadVarVal","Alias$ChangeFSI",blk%,-1,0,0 TO ,,t%
+=(t%<>0)
+
+REM Start converting file f$ (called n$) to JPEG.
+DEF PROCconvert(f$,n$)
+LOCAL f%
+IF converting% THEN PROCwarn("Wait for "+convname$+" to finish converting before attaching another image.") : ENDPROC
+IF NOT FNhavechangefsi THEN PROCwarn("Claude needs ChangeFSI to convert "+n$+" to JPEG. Open the directory containing !ChangeFSI so the Filer sees it, then attach the file again.") : ENDPROC
+PROCdelconvert
+OSCLI "Copy "+f$+" "+convin$+" ~CF~V"
+f%=OPENOUT convobey$
+PROCline(f%,"ChangeFSI "+convin$+" "+convout$+" JPEG90")
+PROCline(f%,"Create "+convdone$)
+CLOSE#f%
+SYS "Wimp_StartTask","TaskWindow ""Obey "+convobey$+""" -name ""Claude image conversion"" -wimpslot 16384K -quit"
+SYS "OS_ReadMonotonicTime" TO convstart%
+converting%=TRUE : convname$=n$
+PROCnote("Converting "+n$+" to JPEG with ChangeFSI...")
+ENDPROC
+
+REM On each null event, attach the JPEG once ChangeFSI has finished,
+REM waiting if a reply is due, since files cannot be attached until then.
+DEF PROCcheckconvert
+LOCAL t%
+IF NOT converting% THEN ENDPROC
+SYS "OS_ReadMonotonicTime" TO t%
+IF FNlen(convdone$)<0 THEN
+  IF t%-convstart%>12000 THEN converting%=FALSE : PROCdelconvert : PROCwarn("ChangeFSI took too long to convert "+convname$+". Convert it to JPEG or PNG yourself, then attach it.")
+  ENDPROC
+ENDIF
+IF busy% THEN ENDPROC
+converting%=FALSE
+IF FNlen(convout$)>0 THEN
+  PROCattach(convout$,convname$+"/jpg")
+ELSE
+  PROCwarn("ChangeFSI could not convert "+convname$+". Convert it to JPEG or PNG yourself, then attach it.")
+ENDIF
+PROCdelconvert
+ENDPROC
+
+REM Delete the conversion's scrap files.
+DEF PROCdelconvert
+SYS "XOS_File",6,convin$ : SYS "XOS_File",6,convout$
+SYS "XOS_File",6,convobey$ : SYS "XOS_File",6,convdone$
 ENDPROC
 
 REM ---------------------------------------------------------------
@@ -2485,6 +2551,6 @@ IF r%=2 THEN quit%=TRUE
 ENDPROC
 
 DEF PROCcleanup
-IF scrap$<>"" THEN PROCdelscratch : PROCdelupdate
+IF scrap$<>"" THEN PROCdelscratch : PROCdelupdate : PROCdelconvert
 IF task%<>0 THEN SYS "Wimp_CloseDown",task%,&4B534154
 ENDPROC

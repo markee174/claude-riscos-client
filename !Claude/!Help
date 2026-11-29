@@ -1,4 +1,4 @@
-Claude 0.11 (13 Nov 2026)
+Claude 0.12 (28 Nov 2026)
 =========================
 
 A desktop client for Claude, using the Anthropic Messages API.
@@ -63,7 +63,9 @@ Attaching files
   Text files are included in full. JPEG, PNG, GIF, WebP and PDF
   files are sent as images and documents; later messages only
   carry a note that they were attached. Up to 8 files, 3MB in all.
-  Convert Sprites and other images to JPEG or PNG first.
+  Sprite, BMP, TIFF and PCX images are converted to JPEG for you
+  with ChangeFSI, which must have been seen by the Filer (open the
+  directory containing !ChangeFSI once after starting up).
   The hourglass shows while files load, and a grey note in the
   conversation confirms each file attached.
 
