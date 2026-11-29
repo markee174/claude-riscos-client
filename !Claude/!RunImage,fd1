@@ -108,7 +108,7 @@ SYS "OS_File",8,"<Wimp$ScrapDir>.Claude",,,0
 scrap$=FNcanon("<Wimp$ScrapDir>.Claude")
 req$=scrap$+".Request" : cfg$=scrap$+".Config" : obey$=scrap$+".Fetch"
 out$=scrap$+".Reply" : err$=scrap$+".Errors" : done$=scrap$+".Done"
-convin$=scrap$+".ConvIn" : convout$=scrap$+".ConvOut" : convobey$=scrap$+".ConvRun" : convdone$=scrap$+".ConvDone"
+convin$=scrap$+".ConvIn" : convout$=scrap$+".ConvOut" : convobey$=scrap$+".ConvRun" : convdone$=scrap$+".ConvDone" : convlog$=scrap$+".ConvLog"
 updcfg$=scrap$+".UpdConfig" : updobey$=scrap$+".UpdFetch" : updout$=scrap$+".UpdReply" : upddone$=scrap$+".UpdDone"
 ENDPROC
 
@@ -1560,8 +1560,8 @@ REM Converting images with ChangeFSI
 REM Sprites, BMP, TIFF and PCX files cannot be sent to Claude, so they
 REM are converted to JPEG with ChangeFSI, run from the command line in a
 REM TaskWindow as "ChangeFSI <in> <out> JPEG90", and the JPEG attached.
-REM ChangeFSI's output is redirected to null: so the TaskWindow never
-REM opens a window. The source is copied to the scrap directory first, because a file
+REM ChangeFSI's output is redirected to a log file so the TaskWindow has
+REM nothing to show; the log is quoted if the conversion fails. The source is copied to the scrap directory first, because a file
 REM dragged from another application is deleted once it arrives. One
 REM conversion runs at a time.
 REM ---------------------------------------------------------------
@@ -1584,7 +1584,7 @@ IF NOT FNhavechangefsi THEN PROCwarn("Claude needs ChangeFSI to convert "+n$+" t
 PROCdelconvert
 OSCLI "Copy "+f$+" "+convin$+" ~CF~V"
 f%=OPENOUT convobey$
-PROCline(f%,"ChangeFSI "+convin$+" "+convout$+" JPEG90 { > null: }")
+PROCline(f%,"ChangeFSI "+convin$+" "+convout$+" JPEG90 { > "+convlog$+" }")
 PROCline(f%,"Create "+convdone$)
 CLOSE#f%
 SYS "Wimp_StartTask","TaskWindow ""Obey "+convobey$+""" -name ""Claude image conversion"" -wimpslot 16384K -quit"
@@ -1608,7 +1608,7 @@ converting%=FALSE
 IF FNlen(convout$)>0 THEN
   PROCattach(convout$,convname$+"/jpg")
 ELSE
-  PROCwarn("ChangeFSI could not convert "+convname$+". Convert it to JPEG or PNG yourself, then attach it.")
+  IF FNlen(convlog$)>0 THEN PROCwarn("ChangeFSI could not convert "+convname$+". It said: "+FNsmall(convlog$)) ELSE PROCwarn("ChangeFSI could not convert "+convname$+". Convert it to JPEG or PNG yourself, then attach it.")
 ENDIF
 PROCdelconvert
 ENDPROC
@@ -1616,7 +1616,7 @@ ENDPROC
 REM Delete the conversion's scrap files.
 DEF PROCdelconvert
 SYS "XOS_File",6,convin$ : SYS "XOS_File",6,convout$
-SYS "XOS_File",6,convobey$ : SYS "XOS_File",6,convdone$
+SYS "XOS_File",6,convobey$ : SYS "XOS_File",6,convdone$ : SYS "XOS_File",6,convlog$
 ENDPROC
 
 REM ---------------------------------------------------------------
