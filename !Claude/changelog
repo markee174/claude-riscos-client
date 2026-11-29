@@ -5,7 +5,7 @@ All notable changes to !Claude. Version numbers match `!Help` and the Info box.
 ## 0.12 (28 Nov 2026)
 
 ### Added
-- Sprite, BMP, TIFF and PCX images are converted to JPEG with ChangeFSI when you attach them, instead of being rejected. Conversion runs in a TaskWindow, so the desktop keeps working; grey notes in the conversation show it starting and the JPEG being attached. ChangeFSI must have been seen by the Filer; if it has not, !Claude says so.
+- Sprite, BMP, TIFF and PCX images are converted to JPEG with ChangeFSI when you attach them, instead of being rejected. Conversion runs in a TaskWindow, so the desktop keeps working; grey notes in the conversation show it starting and the JPEG being attached. ChangeFSI must have been seen by the Filer; if it has not, !Claude says so. ChangeFSI's output is discarded, so no empty TaskWindow appears.
 
 ## 0.11 (13 Nov 2026)
 

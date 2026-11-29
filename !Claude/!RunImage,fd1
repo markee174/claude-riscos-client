@@ -1560,7 +1560,8 @@ REM Converting images with ChangeFSI
 REM Sprites, BMP, TIFF and PCX files cannot be sent to Claude, so they
 REM are converted to JPEG with ChangeFSI, run from the command line in a
 REM TaskWindow as "ChangeFSI <in> <out> JPEG90", and the JPEG attached.
-REM The source is copied to the scrap directory first, because a file
+REM ChangeFSI's output is redirected to null: so the TaskWindow never
+REM opens a window. The source is copied to the scrap directory first, because a file
 REM dragged from another application is deleted once it arrives. One
 REM conversion runs at a time.
 REM ---------------------------------------------------------------
@@ -1583,7 +1584,7 @@ IF NOT FNhavechangefsi THEN PROCwarn("Claude needs ChangeFSI to convert "+n$+" t
 PROCdelconvert
 OSCLI "Copy "+f$+" "+convin$+" ~CF~V"
 f%=OPENOUT convobey$
-PROCline(f%,"ChangeFSI "+convin$+" "+convout$+" JPEG90")
+PROCline(f%,"ChangeFSI "+convin$+" "+convout$+" JPEG90 { > null: }")
 PROCline(f%,"Create "+convdone$)
 CLOSE#f%
 SYS "Wimp_StartTask","TaskWindow ""Obey "+convobey$+""" -name ""Claude image conversion"" -wimpslot 16384K -quit"
