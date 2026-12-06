@@ -1,4 +1,4 @@
-Claude 0.12 (28 Nov 2026)
+Claude 0.13 (5 Dec 2026)
 =========================
 
 A desktop client for Claude, using the Anthropic Messages API.
@@ -16,7 +16,8 @@ Use
   MENU over the window: Export as text, Save reply, Save code,
   Save attachment, Copy, Select all, Save conversation, Saved
   conversations, Usage, Clear, Choices.
-  MENU over the icon bar icon: Info, Choices, Quit.
+  MENU over the icon bar icon: Info, Choices, Export settings,
+  Quit.
 
 Choices
   Saved to <Choices$Write>.Claude.Choices in plain text,
@@ -46,6 +47,15 @@ Token usage
   estimates the cost and the credit left. The API cannot report
   your real balance, so check the Console now and then and set the
   balance again.
+
+Moving to another machine
+  Choose Export settings from the icon bar menu and drag the file
+  icon to a directory. The file holds your settings (API key
+  included), CLAUDE.md and, if ticked, your saved conversations.
+  Keep it private. On the other machine, drop the file on the
+  Claude icon bar icon or window to import it. If it would replace
+  settings, CLAUDE.md or saved conversations already there, Claude
+  asks first. Other saved conversations are kept.
 
 Updates
   When Claude starts it checks GitHub for a newer release. If

@@ -32,7 +32,7 @@ It is deliberately simple:
 ## Using it
 
 - **SELECT** on the icon bar icon opens the conversation window.
-- **MENU** on the icon bar icon: Info, Choices, Quit.
+- **MENU** on the icon bar icon: Info, Choices, Export settings, Quit.
 - **MENU** over the window: Export as text, Save reply, Save code, Save attachment, Copy, Select all, Save conversation, Saved conversations, Usage, Clear, Choices.
 - **Saved conversations:** Save conversation (or F3) keeps the conversation; Saved conversations lists them by date and title so you can reload one and carry on.
 - **Selecting text:** drag with SELECT over the conversation, click ADJUST to extend, double-click for a paragraph. **Copy** puts it on the clipboard.
@@ -45,6 +45,8 @@ It is deliberately simple:
 **Token usage:** a note after each reply shows the tokens it used. **Usage...** in the window menu shows totals and, once you enter your credit balance and prices, an estimate of the credit left. The API cannot report your real balance, so it is an estimate.
 
 **Updates:** when !Claude starts, it checks GitHub for a newer release and offers to copy the Releases page address to the clipboard. You can skip a particular release, or turn the check off in Choices.
+
+**Moving to another machine:** choose **Export settings** from the icon bar menu and drag the file to a directory, ticking **Include saved conversations** if you want them. On the other machine, drop the file on !Claude to import it; it asks before replacing anything. The file holds your API key, so keep it private.
 
 Choices are saved in `<Choices$Write>.Claude.Choices`. **Your API key is stored there in plain text.** The temporary curl config holding the key is deleted after each request.
 

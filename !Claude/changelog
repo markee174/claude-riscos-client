@@ -2,6 +2,12 @@
 
 All notable changes to !Claude. Version numbers match `!Help` and the Info box.
 
+## 0.13 (5 Dec 2026)
+
+### Added
+- **Export settings** in the icon bar menu writes one file holding your settings (API key included), CLAUDE.md and, if **Include saved conversations** is ticked, your saved conversations. It uses the standard save box: drag the icon to a directory display, or type a full pathname and click Save.
+- Importing: drop an exported settings file on the icon bar icon or the conversation window. If it would replace settings, CLAUDE.md or saved conversations already on this machine, !Claude says exactly what and asks first. Saved conversations not in the file are kept. A damaged file is checked before anything is written, so it changes nothing.
+
 ## 0.12 (28 Nov 2026)
 
 ### Added

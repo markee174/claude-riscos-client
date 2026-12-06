@@ -8,7 +8,7 @@ REM OF ANY KIND, either express or implied.
 
 REM >!RunImage for !Claude
 REM A RISC OS desktop client for the Anthropic Messages API.
-REM 0.12 (28 Nov 2026).
+REM 0.13 (5 Dec 2026).
 REM Requests go through curl in a TaskWindow, so the desktop keeps
 REM multitasking while Claude replies.
 
@@ -29,7 +29,7 @@ REM ---------------------------------------------------------------
 
 REM Set constants, claim buffers, start the Wimp task and build the UI.
 DEF PROCinit
-app$="Claude" : version$="0.12 (28 Nov 2026)"
+app$="Claude" : version$="0.13 (5 Dec 2026)"
 toolh%=96 : lh%=40 : margin%=16 : maxl%=8000 : bufsize%=256*1024
 quit%=FALSE : busy%=FALSE : lastw%=0 : avail%=0 : started%=0
 DIM blk% 1024, blk2% 64, ws% 64, ext% 16, ptr% 32
@@ -50,6 +50,10 @@ cliplen%=0 : haveclip%=FALSE : saveclip%=FALSE
 DIM b64tab% 64, b64buf% 65536
 REM Saving: sav% holds the text being saved, built when a Save submenu opens.
 DIM sav% bufsize%, savenamebuf% 256, sprname% 16, drag% 40
+REM Export settings: file name, entries, and which save box is dragging.
+DIM expname% 256, expsprite% 16, ackbuf% 256
+DIM exppath$(210), expname$(210), expkind%(210), explen%(210)
+expconv%=TRUE : expnote$="" : dragw%=0 : ?expname%=0
 savelen%=0 : savetype%=&FFF : saveout%=0 : dragging%=FALSE : savesrc%=sav%
 REM Update check: the GitHub repository whose latest release is checked.
 updrepo$="markee174/claude-riscos-client"
@@ -175,6 +179,16 @@ PROCfield(1,16,-104,504,savenamebuf%,256,"Pptr_write;Kta")
 PROCbutton(2,160,-228,320,-172,"Cancel","R5,3")
 PROCbutton(3,336,-236,504,-164,"Save","R6,3")
 SYS "Wimp_CreateWindow",,blk% TO savew%
+REM Export settings box, opened as a submenu of the icon bar menu: the
+REM standard save box layout with an option for saved conversations.
+PROCwin(400,400,920,708,&84000012,1,0,-308,520,0,FNstr("Export settings"),16,0,5)
+$expsprite%="file_ffd"
+PROCicon(0,226,-96,294,-28,&0000611A,expsprite%,1,16)
+PROCfield(1,16,-104,504,expname%,256,"Pptr_write;Kta")
+PROCoption(2,16,-164,504,"Include saved conversations")
+PROCbutton(3,160,-284,320,-228,"Cancel","R5,3")
+PROCbutton(4,336,-292,504,-220,"Save","R6,3")
+SYS "Wimp_CreateWindow",,blk% TO expw%
 REM Update available box: message, tick box, Later and Copy address.
 PROCwin(320,480,1080,772,&84000012,1,0,-292,760,0,FNstr("Update available"),17,0,5)
 PROCicon(0,16,-68,744,-20,&17000111,updmsg%,-1,128)
@@ -252,10 +266,11 @@ ENDPROC
 
 REM Build the icon bar menu and the conversation window menu.
 DEF PROCcreatemenus
-ibmenu%=FNnewmenu(app$,3)
+ibmenu%=FNnewmenu(app$,4)
 PROCitem(ibmenu%,0,"Info",infow%,0)
 PROCitem(ibmenu%,1,"Choices...",-1,0)
-PROCitem(ibmenu%,2,"Quit",-1,&80)
+PROCitem(ibmenu%,2,"Export settings",expw%,&0A)
+PROCitem(ibmenu%,3,"Quit",-1,&80)
 attmenu%=FNnewmenu("Attachments",keepmax%)
 convmenu%=FNnewmenu("Saved chats",maxconv%+1)
 winmenu%=FNnewmenu(app$,11)
@@ -394,7 +409,11 @@ CASE TRUE OF
   WHEN w%=usew% AND i%=13 : PROCusageset(b%)
   WHEN w%=panew% AND i%=2 : PROCopenatt
   WHEN w%=attw% AND i%=3 : PROCaddpath
-  WHEN w%=savew% AND i%=0 AND (b% AND &50)<>0 : PROCstartdrag
+  WHEN w%=savew% AND i%=0 AND (b% AND &50)<>0 : PROCstartdrag(savew%)
+  WHEN w%=expw% AND i%=0 AND (b% AND &50)<>0 : PROCstartdrag(expw%)
+  WHEN w%=expw% AND i%=2 : PROCtoggle(expw%,2) : expconv%=FNselected(expw%,2)
+  WHEN w%=expw% AND i%=3 : SYS "Wimp_CreateMenu",,-1
+  WHEN w%=expw% AND i%=4 : PROCexportbutton(b%)
   WHEN w%=savew% AND i%=2 : SYS "Wimp_CreateMenu",,-1
   WHEN w%=savew% AND i%=3 : PROCsavebutton
   WHEN w%=attw% AND i%=5 : PROCremoveatt
@@ -415,6 +434,8 @@ CASE TRUE OF
   WHEN w%=attw% AND k%=13 : PROCaddpath
   WHEN w%=savew% AND k%=13 : PROCsavebutton
   WHEN w%=savew% AND k%=27 : SYS "Wimp_CreateMenu",,-1
+  WHEN w%=expw% AND k%=13 : PROCexportbutton(4)
+  WHEN w%=expw% AND k%=27 : SYS "Wimp_CreateMenu",,-1
   WHEN w%=updw% AND k%=13 : PROCupdatedownload
   WHEN w%=updw% AND k%=27 : PROCupdatelater
   WHEN w%=usew% AND k%=13 : PROCusageset(4)
@@ -440,7 +461,7 @@ CASE curmenu% OF
   WHEN ibmenu% :
     CASE s% OF
       WHEN 1 : PROCopenchoices
-      WHEN 2 : quit%=TRUE
+      WHEN 3 : quit%=TRUE
     ENDCASE
   WHEN winmenu% :
     CASE s% OF
@@ -486,8 +507,17 @@ DEF FNhelp(w%,i%)
 LOCAL h$
 h$=""
 CASE w% OF
-  WHEN -2 : h$="This is the Claude icon.|MClick SELECT to open the conversation window.|MClick MENU for Info, Choices and Quit."
+  WHEN -2 : h$="This is the Claude icon.|MClick SELECT to open the conversation window.|MClick MENU for Info, Choices, Export settings and Quit.|MDrop an exported settings file here to import it."
   WHEN mainw% : h$="Your conversation with Claude.|MDrag with SELECT to select text; ADJUST extends it.|MDrop files here to attach them.|MClick MENU to copy, save or clear."
+  WHEN expw% :
+    CASE i% OF
+      WHEN 0 : h$="Drag this icon to a directory display to export your settings."
+      WHEN 1 : h$="Enter a name for the file, or a full pathname and click Save."
+      WHEN 2 : h$="Tick this to include your saved conversations. Untick it to export only your settings and CLAUDE.md."
+      WHEN 3 : h$="Click SELECT to close this box without exporting."
+      WHEN 4 : h$="Click SELECT to export to the full pathname above.|MClick ADJUST to export and keep this box open."
+      OTHERWISE h$="Exports your settings to move them to another machine. The file holds your API key, so keep it private."
+    ENDCASE
   WHEN savew% :
     CASE i% OF
       WHEN 0 : h$="Drag this icon to a directory display to save the file."
@@ -1114,7 +1144,11 @@ IF scrap% THEN n$=saveleaf$ ELSE n$=FNleaf(f$)
 saveref%=0
 blk%!12=blk%!8 : blk%!16=4
 SYS "Wimp_SendMessage",17,blk%,blk%!4
-IF t%=&1000 OR t%=&2000 THEN PROCwarn("Only files can be attached, not directories or applications: "+n$) ELSE PROCattach(f$,n$)
+CASE TRUE OF
+  WHEN t%=&1000 OR t%=&2000 : PROCwarn("Only files can be attached, not directories or applications: "+n$)
+  WHEN FNissettings(f$) : PROCimport(f$)
+  OTHERWISE PROCattach(f$,n$)
+ENDCASE
 IF scrap% THEN SYS "XOS_File",6,"<Wimp$Scrap>"
 IF w%=-2 THEN PROCshowmain
 ENDPROC
@@ -1166,6 +1200,7 @@ ENDPROC
 REM A Save item's submenu is about to open: fill the Save as box for it.
 DEF PROCmenuwarn
 LOCAL s$
+IF curmenu%=ibmenu% AND blk%!20=expw% THEN PROCopenexport(blk%!24,blk%!28) : ENDPROC
 IF curmenu%<>winmenu% OR blk%!20<>savew% THEN ENDPROC
 IF blk%!32=3 THEN
   PROCattsave(blk%!36)
@@ -1298,12 +1333,13 @@ NEXT
 =l$
 
 REM Start dragging the Save as icon.
-DEF PROCstartdrag
+DEF PROCstartdrag(w%)
 LOCAL ox%,oy%
-ws%!0=savew% : SYS "Wimp_GetWindowState",,ws%
+dragw%=w%
+ws%!0=w% : SYS "Wimp_GetWindowState",,ws%
 ox%=ws%!4-ws%!20 : oy%=ws%!16-ws%!24
-blk2%!0=savew% : blk2%!4=0 : SYS "Wimp_GetIconState",,blk2%
-drag%!0=savew% : drag%!4=5
+blk2%!0=w% : blk2%!4=0 : SYS "Wimp_GetIconState",,blk2%
+drag%!0=w% : drag%!4=5
 drag%!8=ox%+blk2%!8 : drag%!12=oy%+blk2%!12 : drag%!16=ox%+blk2%!16 : drag%!20=oy%+blk2%!20
 drag%!24=&80000000 : drag%!28=&80000000 : drag%!32=&7FFFFFFF : drag%!36=&7FFFFFFF
 SYS "Wimp_DragBox",,drag%
@@ -1312,16 +1348,21 @@ ENDPROC
 
 REM The drag ended: offer the file to whatever is under the pointer.
 DEF PROCdragend
-LOCAL l$
+LOCAL l$,z%,t%
 IF NOT dragging% THEN ENDPROC
 dragging%=FALSE
 SYS "Wimp_GetPointerInfo",,ptr%
-IF ptr%!12=savew% THEN ENDPROC
-l$=FNleaf(FNtrim(FNcstr(savenamebuf%)))
-IF l$="" THEN l$=savename$
+IF ptr%!12=dragw% THEN ENDPROC
+IF dragw%=expw% THEN
+  l$=FNleaf(FNtrim(FNcstr(expname%))) : z%=FNexpsize : t%=&FFD
+  IF l$="" THEN l$="ClaudeSettings"
+ELSE
+  l$=FNleaf(FNtrim(FNcstr(savenamebuf%))) : z%=savelen% : t%=savetype%
+  IF l$="" THEN l$=savename$
+ENDIF
 blk%!12=0 : blk%!16=1
 blk%!20=ptr%!12 : blk%!24=ptr%!16 : blk%!28=ptr%!0 : blk%!32=ptr%!4
-blk%!36=savelen% : blk%!40=savetype%
+blk%!36=z% : blk%!40=t%
 $(blk%+44)=l$ : blk%?(44+LEN l$)=0
 blk%!0=(48+LEN l$) AND NOT 3
 SYS "Wimp_SendMessage",18,blk%,ptr%!12,ptr%!16
@@ -1330,20 +1371,21 @@ ENDPROC
 
 REM The Filer replied with a pathname: save there and confirm.
 DEF PROCdatasaveack
-LOCAL f$
+LOCAL f$,i%
 IF saveout%=0 OR blk%!12<>saveout% THEN ENDPROC
 saveout%=0
-f$=FNcstr(blk%+44)
-IF saveclip% THEN
-  SYS "OS_File",10,f$,&FFF,,clip%,clip%+cliplen%
-ELSE
-  PROCwritesave(f$)
-  IF blk%!36<>-1 THEN $savenamebuf%=f$
-ENDIF
-blk%!12=blk%!8 : blk%!16=3
-SYS "Wimp_SendMessage",18,blk%,blk%!4
+FOR i%=0 TO 252 STEP 4 : ackbuf%!i%=blk%!i% : NEXT
+f$=FNcstr(ackbuf%+44)
+CASE TRUE OF
+  WHEN saveclip% : SYS "OS_File",10,f$,&FFF,,clip%,clip%+cliplen%
+  WHEN dragw%=expw% : PROCwriteexport(f$) : IF ackbuf%!36<>-1 THEN $expname%=f$
+  OTHERWISE PROCwritesave(f$) : IF ackbuf%!36<>-1 THEN $savenamebuf%=f$
+ENDCASE
+ackbuf%!12=ackbuf%!8 : ackbuf%!16=3
+SYS "Wimp_SendMessage",18,ackbuf%,ackbuf%!4
 IF NOT saveclip% THEN SYS "Wimp_CreateMenu",,-1
 saveclip%=FALSE
+PROCshownote
 ENDPROC
 
 REM Save button or Return: save to a full pathname, if one was typed.
@@ -1802,6 +1844,222 @@ IF j%<nconv% THEN PROCloadconv(convfile$(j%)) : ENDPROC
 SYS "OS_File",8,"<Choices$Write>.Claude",,,0
 SYS "OS_File",8,"<Choices$Write>.Claude.Chats",,,0
 OSCLI "Filer_OpenDir <Choices$Write>.Claude.Chats"
+ENDPROC
+
+REM ---------------------------------------------------------------
+REM Exporting and importing settings
+REM Export settings writes one file holding the Choices file, CLAUDE.md
+REM and, if ticked, the saved conversations, to move them to another
+REM machine. Dropping that file on Claude imports it, asking first if it
+REM would replace anything already here.
+REM File (type Data): "CLST", format 1, entry count, then per entry its
+REM kind (1 Choices, 2 CLAUDE.md, 3 conversation), name length, name,
+REM data length and data. Counts and lengths are words.
+REM ---------------------------------------------------------------
+
+REM The Export settings submenu is opening: fill in its box.
+DEF PROCopenexport(x%,y%)
+IF FNcstr(expname%)="" THEN $expname%="ClaudeSettings"
+PROCredrawicon(expw%,1)
+PROCsetselected(expw%,2,expconv%)
+SYS "Wimp_CreateSubMenu",,expw%,x%,y%
+ENDPROC
+
+REM Fill exppath$(), expname$(), expkind%() and explen%() with what an
+REM export holds, and return how many entries there are.
+DEF FNexplist
+LOCAL n%,i%,d$
+PROCsavechoices
+d$=FNcanon("<Choices$Write>.Claude")
+exppath$(0)=d$+".Choices" : expname$(0)="Choices" : expkind%(0)=1 : n%=1
+IF FNlen("Choices:Claude.CLAUDE/md")>0 THEN exppath$(n%)=FNcanon("Choices:Claude.CLAUDE/md") : expname$(n%)="CLAUDE/md" : expkind%(n%)=2 : n%+=1
+IF expconv% THEN
+  PROCscanconvs
+  i%=0
+  WHILE i%<nall%
+    exppath$(n%)=d$+".Chats."+allname$(i%) : expname$(n%)=allname$(i%) : expkind%(n%)=3 : n%+=1
+    i%+=1
+  ENDWHILE
+ENDIF
+i%=0
+WHILE i%<n%
+  explen%(i%)=FNlen(exppath$(i%)) : IF explen%(i%)<0 THEN explen%(i%)=0
+  i%+=1
+ENDWHILE
+=n%
+
+REM Size in bytes of the export file for the entries in FNexplist.
+DEF FNexpsize
+LOCAL n%,i%,s%
+n%=FNexplist : s%=12 : i%=0
+WHILE i%<n%
+  s%+=12+LEN expname$(i%)+explen%(i%) : i%+=1
+ENDWHILE
+=s%
+
+REM Write the export file f$, then say what it holds.
+DEF PROCwriteexport(f$)
+LOCAL n%,i%,h%,s%,m%,c%
+SYS "Hourglass_On"
+n%=FNexplist
+h%=OPENOUT f$
+PROCputword(h%,&54534C43) : PROCputword(h%,1) : PROCputword(h%,n%)
+m%=0 : c%=0 : i%=0
+WHILE i%<n%
+  PROCputword(h%,expkind%(i%)) : PROCputword(h%,LEN expname$(i%)) : PROCput(h%,expname$(i%))
+  PROCputword(h%,explen%(i%))
+  IF explen%(i%)>0 THEN s%=OPENIN exppath$(i%) : PROCcopybytes(s%,h%,explen%(i%)) : CLOSE#s%
+  IF expkind%(i%)=2 THEN m%=1
+  IF expkind%(i%)=3 THEN c%+=1
+  i%+=1
+ENDWHILE
+CLOSE#h%
+SYS "OS_File",18,f$,&FFD
+SYS "Hourglass_Off"
+expnote$="Exported "+FNsetdesc(1,m%,c%)+" to "+FNleaf(f$)+". The file holds your API key, so keep it private. To import it, drop it on Claude on the other machine."
+ENDPROC
+
+REM Save button or Return in the export box: export to a full pathname.
+REM ADJUST (b%=1) exports without closing the box.
+DEF PROCexportbutton(b%)
+LOCAL f$
+f$=FNtrim(FNcstr(expname%))
+IF INSTR(f$,".")=0 AND INSTR(f$,":")=0 THEN PROCwarn("To export, drag the icon to a directory display.") : ENDPROC
+PROCwriteexport(f$)
+IF b%<>1 THEN SYS "Wimp_CreateMenu",,-1
+PROCshownote
+ENDPROC
+
+REM Show and forget any note left by an export.
+DEF PROCshownote
+IF expnote$="" THEN ENDPROC
+PROCnote(expnote$) : expnote$=""
+ENDPROC
+
+REM TRUE if file f$ is an exported settings file.
+DEF FNissettings(f$)
+LOCAL h%,r%
+r%=FALSE
+h%=OPENIN f$
+IF h%<>0 THEN
+  IF EXT#h%>=12 THEN r%=(FNgetword(h%)=&54534C43)
+  CLOSE#h%
+ENDIF
+=r%
+
+REM Import settings file f$. Check it fully first, then ask before
+REM replacing settings, CLAUDE.md or saved conversations already here.
+DEF PROCimport(f$)
+LOCAL h%,n%,i%,k%,l%,d%,e%,o%,ok%,ns%,nm%,nc%,nv%,t%,nm$,d$,t$,w$
+h%=OPENIN f$ : e%=EXT#h%
+k%=FNgetword(h%) : k%=FNgetword(h%) : n%=FNgetword(h%)
+IF k%<>1 THEN CLOSE#h% : PROCwarn("This settings file was made by a newer version of Claude. Update Claude, then import it again.") : ENDPROC
+d$=FNcanon("<Choices$Write>")+".Claude"
+ok%=(n%>=0 AND n%<=1000) : i%=0 : ns%=0 : nm%=0 : nc%=0 : nv%=0
+WHILE ok% AND i%<n%
+  k%=FNgetword(h%) : l%=FNgetword(h%)
+  IF l%<1 OR l%>40 OR PTR#h%+l%+4>e% THEN
+    ok%=FALSE
+  ELSE
+    nm$=FNgetstr(h%,l%) : d%=FNgetword(h%)
+    IF d%<0 OR PTR#h%+d%>e% THEN ok%=FALSE ELSE PTR#h%=PTR#h%+d%
+    IF k%=1 THEN ns%+=1
+    IF k%=2 THEN nm%+=1
+    IF k%=3 AND FNconvname(nm$) THEN nc%+=1 : IF FNlen(d$+".Chats."+nm$)>=0 THEN nv%+=1
+  ENDIF
+  i%+=1
+ENDWHILE
+IF NOT ok% THEN CLOSE#h% : PROCwarn("This settings file is damaged, so nothing was imported.") : ENDPROC
+w$=""
+IF ns%>0 AND FNlen("Choices:Claude.Choices")>0 THEN w$="your current settings (API key included)"
+IF nm%>0 AND FNlen("Choices:Claude.CLAUDE/md")>0 THEN w$=FNjoin(w$,"your CLAUDE.md")
+IF nv%>0 THEN w$=FNjoin(w$,FNplural(nv%,"saved conversation")+" with the same names")
+IF w$<>"" THEN
+  IF NOT FNconfirm("Importing "+FNleaf(f$)+" will replace "+w$+". Import it?") THEN CLOSE#h% : ENDPROC
+ENDIF
+SYS "Hourglass_On"
+SYS "OS_File",8,"<Choices$Write>.Claude",,,0
+IF nc%>0 THEN SYS "OS_File",8,"<Choices$Write>.Claude.Chats",,,0
+PTR#h%=12 : i%=0
+WHILE i%<n%
+  k%=FNgetword(h%) : l%=FNgetword(h%) : nm$=FNgetstr(h%,l%) : d%=FNgetword(h%)
+  t$="" : t%=&FFF
+  IF k%=1 THEN t$=d$+".Choices"
+  IF k%=2 THEN t$=d$+".CLAUDE/md"
+  IF k%=3 AND FNconvname(nm$) THEN t$=d$+".Chats."+nm$ : t%=&FFD
+  IF t$="" THEN
+    PTR#h%=PTR#h%+d%
+  ELSE
+    o%=OPENOUT t$ : PROCcopybytes(h%,o%,d%) : CLOSE#o%
+    SYS "OS_File",18,t$,t%
+  ENDIF
+  i%+=1
+ENDWHILE
+CLOSE#h%
+SYS "Hourglass_Off"
+PROCloadchoices
+PROCfillchoices
+PROCusagefields
+PROCnote("Imported "+FNsetdesc(ns%,nm%,nc%)+" from "+FNleaf(f$)+".")
+ENDPROC
+
+REM TRUE if n$ is a saved conversation's leaf name, such as C20261110-164700.
+DEF FNconvname(n$)
+LOCAL i%,ok%,c$
+ok%=(LEN n$=16 AND LEFT$(n$,1)="C" AND MID$(n$,10,1)="-")
+i%=2
+WHILE ok% AND i%<=16
+  c$=MID$(n$,i%,1)
+  IF i%<>10 AND (c$<"0" OR c$>"9") THEN ok%=FALSE
+  i%+=1
+ENDWHILE
+=ok%
+
+REM What an export or import held, such as "your settings, CLAUDE.md
+REM and 3 saved conversations".
+DEF FNsetdesc(s%,m%,c%)
+LOCAL w$
+w$=""
+IF s%>0 THEN w$="your settings"
+IF m%>0 THEN w$=FNjoin(w$,"CLAUDE.md")
+IF c%>0 THEN w$=FNjoin(w$,FNplural(c%,"saved conversation"))
+IF w$="" THEN w$="nothing"
+=w$
+
+REM a$ and b$ joined as a list: "a, b" so far, then the last " and ".
+DEF FNjoin(a$,b$)
+LOCAL r$,p%
+IF a$="" THEN r$=b$ ELSE r$=a$+" and "+b$
+p%=INSTR(r$," and ")
+IF p%>0 AND INSTR(r$," and ",p%+1)>0 THEN r$=LEFT$(r$,p%-1)+","+MID$(r$,p%+4)
+=r$
+
+REM n% and word w$, with an s unless n% is 1.
+DEF FNplural(n%,w$)
+LOCAL r$
+r$=STR$n%+" "+w$
+IF n%<>1 THEN r$+="s"
+=r$
+
+REM l% bytes from file h% as a string.
+DEF FNgetstr(h%,l%)
+LOCAL s$
+s$=""
+WHILE LEN s$<l%
+  s$+=CHR$BGET#h%
+ENDWHILE
+=s$
+
+REM Copy n% bytes from file s% to file d% through resp%, which is free
+REM because replies are only loaded into it within a single event.
+DEF PROCcopybytes(s%,d%,n%)
+LOCAL c%
+WHILE n%>0
+  c%=n% : IF c%>bufsize% THEN c%=bufsize%
+  SYS "OS_GBPB",4,s%,resp%,c%
+  SYS "OS_GBPB",2,d%,resp%,c%
+  n%-=c%
+ENDWHILE
 ENDPROC
 
 REM ---------------------------------------------------------------
